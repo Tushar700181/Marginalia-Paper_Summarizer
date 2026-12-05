@@ -351,11 +351,14 @@ def compare_prepared(
     *,
     refinement: str = "",
     llm: Callable[..., SummaryResponse | CotSummaryResponse] = call_llm,
+    on_call: Callable[[str], None] | None = None,
 ) -> PromptComparison:
     """Run baseline and CoT sequentially over an already-prepared evidence set."""
     def run_variant(variant: str) -> PromptRun:
         started = perf_counter()
         try:
+            if on_call:
+                on_call(variant)
             summary = summarize_prepared(
                 prepared,
                 document_name,

@@ -1,7 +1,13 @@
 [theme]
 base = "light"
-primaryColor = "#2563EB"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F3F6FB"
-textColor = "#172033"
+primaryColor = "#0F5257"
+backgroundColor = "#FAF8F4"
+secondaryBackgroundColor = "#F1ECE2"
+textColor = "#1B2430"
 font = "sans serif"
+baseRadius = "0.6rem"
+borderColor = "#E2DBCC"
+showWidgetBorder = true
+
+[client]
+toolbarMode = "minimal"

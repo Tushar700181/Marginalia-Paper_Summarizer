@@ -1,0 +1,6 @@
+PREVIEW PLACEHOLDER: your real prompts/baseline.txt is shown here.
+
+Evidence chunks:
+$document_context
+
+Refinement requested by the user: $refinement
