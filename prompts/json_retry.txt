@@ -1,0 +1,8 @@
+$original_prompt
+
+---
+Your previous reply could not be used because it did not match the required JSON schema.
+Validation errors:
+$errors
+
+Reply again with ONLY a JSON object that matches the schema. No prose, no code fences.

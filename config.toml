@@ -1,0 +1,22 @@
+[llm]
+provider = "gemini"
+temperature = 0.1
+request_timeout_seconds = 60
+max_validation_retries = 1
+rate_limit_max_retries = 2
+backoff_base_seconds = 2
+backoff_max_seconds = 20
+min_interval_seconds = 0
+
+[app]
+max_pdf_bytes = 20000000
+chunk_min_chars = 250
+chunk_max_chars = 1400
+chunks_per_section = 5
+bm25_k1 = 1.5
+bm25_b = 0.75
+min_quote_chars = 20
+fuzzy_match_threshold = 0.92
+
+[logging]
+level = "INFO"
