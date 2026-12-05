@@ -64,6 +64,9 @@ def test_pipeline_progress_runs_single_and_compare_with_fake_llm(
         method=SummarySection(summary="Not stated.", findings=[]),
         key_findings=SummarySection(summary="Not stated.", findings=[]),
         limitations=limitations,
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=True,
     )
     cot = CotSummaryResponse(
         problem=section,
@@ -71,6 +74,9 @@ def test_pipeline_progress_runs_single_and_compare_with_fake_llm(
         key_findings=baseline.key_findings,
         limitations=limitations,
         reasoning_notes=[],
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=True,
     )
     schemas: list[type] = []
 

@@ -300,6 +300,9 @@ def summarize_prepared(
         refinement_assumption=result.refinement_assumption,
         document_note=result.document_note,
         refinement_requested=refinement.strip() or None,
+        document_type=result.document_type,
+        risk_domain=result.risk_domain,
+        refinement_supported=result.refinement_supported,
         **checked_sections,
     )
 

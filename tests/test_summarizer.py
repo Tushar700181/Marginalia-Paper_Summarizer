@@ -11,6 +11,8 @@ from research.config import AppSettings, LLMSettings, Settings
 from research.evidence.chunking import chunk_page
 from research.llm import RateLimitError
 from research.models import (
+    CheckedSection,
+    CheckedSummary,
     CotSummaryResponse,
     Finding,
     LimitationsSection,
@@ -69,21 +71,37 @@ def test_pdf_without_text_is_rejected() -> None:
 
 
 def test_refinements_stay_in_paper_and_future_work_is_separate(monkeypatch: pytest.MonkeyPatch) -> None:
-    page_text = "The authors propose future work to evaluate the method on a larger dataset."
+    page_text = (
+        "The experimental method achieved 81% accuracy on the test dataset. "
+        "The authors propose future work to evaluate the method on a larger dataset."
+    )
     future_work = Finding(
         claim="Future work: evaluate the method on a larger dataset.",
         chunk_id="p1-c0",
-        quote=page_text,
+        quote="The authors propose future work to evaluate the method on a larger dataset.",
+    )
+    key_finding = SummarySection(
+        summary="The method achieved 81% accuracy.",
+        findings=[
+            Finding(
+                claim="The method achieved 81% accuracy.",
+                chunk_id="p1-c0",
+                quote="The experimental method achieved 81% accuracy on the test dataset.",
+            )
+        ],
     )
     baseline_response = SummaryResponse(
-        problem=SummarySection(summary="This is not covered by the paper.", findings=[]),
+        problem=SummarySection(summary="The paper studies its stated research problem.", findings=[]),
         method=SummarySection(summary="Not stated.", findings=[]),
-        key_findings=SummarySection(summary="Not stated.", findings=[]),
+        key_findings=key_finding,
         limitations=LimitationsSection(
             summary="The paper does not state limitations explicitly",
             findings=[],
             future_work=[future_work],
         ),
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=False,
     )
     cot_response = CotSummaryResponse(
         problem=baseline_response.problem,
@@ -91,6 +109,9 @@ def test_refinements_stay_in_paper_and_future_work_is_separate(monkeypatch: pyte
         key_findings=baseline_response.key_findings,
         limitations=baseline_response.limitations,
         reasoning_notes=[],
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=False,
     )
     prompts = []
 
@@ -104,7 +125,7 @@ def test_refinements_stay_in_paper_and_future_work_is_separate(monkeypatch: pyte
         "paper.pdf",
         _settings(),
         prompt_variant="baseline",
-        refinement="Compare this paper with an unmentioned model.",
+        refinement="Is this method better than GPT-5?",
         llm=fake_llm,
     )
     cot = summarize_pages(
@@ -112,34 +133,107 @@ def test_refinements_stay_in_paper_and_future_work_is_separate(monkeypatch: pyte
         "paper.pdf",
         _settings(),
         prompt_variant="cot",
-        refinement="Compare this paper with an unmentioned model.",
+        refinement="Is this method better than GPT-5?",
         llm=fake_llm,
     )
 
     assert len(prompts) == 2
     for prompt in prompts:
         prompt_lower = " ".join(prompt.casefold().split())
-        assert "do not answer from general knowledge" in prompt_lower
-        assert "this is not covered by the paper." in prompt_lower
+        assert "do not answer any refinement from general knowledge" in prompt_lower
+        assert "same normal summary of the paper" in prompt_lower
+        assert "refinement_supported=false" in prompt_lower
+        assert "is this method better than gpt-5?" in prompt_lower
+        assert "let the application show the unsupported-refinement notice" in prompt_lower
         assert "future_work list" in prompt_lower
         assert "the paper does not state limitations explicitly" in prompt_lower
-    assert baseline.problem.summary == "This is not covered by the paper."
-    assert cot.problem.summary == "This is not covered by the paper."
+    assert baseline.problem.summary == "The paper studies its stated research problem."
+    assert cot.problem.summary == "The paper studies its stated research problem."
+    assert len(baseline.key_findings.findings) == 1
+    assert baseline.key_findings.findings[0].verified
+    assert cot.key_findings.model_dump() == baseline.key_findings.model_dump()
+    assert baseline.refinement_supported is False
+    assert cot.refinement_supported is False
     assert baseline.limitations.future_work[0].verified
     assert cot.limitations.future_work[0].finding.claim.startswith("Future work:")
 
     notices = []
-    monkeypatch.setattr(app_module.st, "info", notices.append)
-    app_module._render_refinement_notice(cot)
-    assert notices == ["The refinement request asks about content not covered by the paper."]
+    monkeypatch.setattr(app_module.style, "callout", lambda text, **kwargs: notices.append((text, kwargs)))
+    app_module._render_summary_notes_with_style(cot)
+    assert notices == [
+        ("The refinement request asks about content not covered by the paper.", {"kind": "warn"})
+    ]
     assert app_module.HUMAN_REVIEW_NOTE == (
         "AI-generated summary. Check the quotes and page numbers against the paper before citing it. "
         "For medical, legal or financial papers, get expert review before acting."
     )
 
 
+def test_related_work_criticism_is_not_a_paper_limitation_for_both_prompts() -> None:
+    page_text = (
+        "Related Work: adversarial or multiscale generative schemes depend on sparse labels. "
+        "The authors evaluate their own method on the benchmark dataset. "
+        "The authors suggest future work to assess more datasets."
+    )
+    future_work = Finding(
+        claim="Future work: assess more datasets.",
+        chunk_id="p1-c0",
+        quote="The authors suggest future work to assess more datasets.",
+    )
+    empty_limitations = LimitationsSection(
+        summary="The paper does not state limitations explicitly",
+        findings=[],
+        future_work=[future_work],
+    )
+    baseline_response = SummaryResponse(
+        problem=SummarySection(summary="The paper evaluates its method.", findings=[]),
+        method=SummarySection(summary="The method is evaluated on a benchmark.", findings=[]),
+        key_findings=SummarySection(summary="The paper reports benchmark results.", findings=[]),
+        limitations=empty_limitations,
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=True,
+    )
+    cot_response = CotSummaryResponse(
+        problem=baseline_response.problem,
+        method=baseline_response.method,
+        key_findings=baseline_response.key_findings,
+        limitations=empty_limitations,
+        reasoning_notes=[],
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=True,
+    )
+    prompts: list[str] = []
+
+    def fake_llm(prompt: str, schema: type, *, purpose: str) -> SummaryResponse | CotSummaryResponse:
+        prompts.append(prompt)
+        return baseline_response if schema is SummaryResponse else cot_response
+
+    for variant in ("baseline", "cot"):
+        result = summarize_pages(
+            [PdfPage(number=1, text=page_text)],
+            "paper.pdf",
+            _settings(),
+            prompt_variant=variant,
+            llm=fake_llm,
+        )
+        assert result.limitations.summary == "The paper does not state limitations explicitly"
+        assert result.limitations.findings == []
+        assert len(result.limitations.future_work) == 1
+        assert result.limitations.future_work[0].verified
+        assert "adversarial or multiscale" not in result.limitations.summary
+
+    assert len(prompts) == 2
+    for prompt in prompts:
+        normalized = " ".join(prompt.casefold().split())
+        assert "weaknesses or constraints of this paper's own method" in normalized
+        assert "criticism of prior work, other methods" in normalized
+        assert "must never be included in its limitations findings" in normalized
+
+
 def test_optional_assumption_and_document_note_for_both_prompts(monkeypatch: pytest.MonkeyPatch) -> None:
-    section = SummarySection(summary="This is not covered by the paper.", findings=[])
+    section = SummarySection(summary="The lecture material introduces the method.", findings=[])
     limitations = LimitationsSection(
         summary="The paper does not state limitations explicitly",
         findings=[],
@@ -152,6 +246,9 @@ def test_optional_assumption_and_document_note_for_both_prompts(monkeypatch: pyt
         limitations=limitations,
         refinement_assumption="Assumed 'better' means clearer method steps.",
         document_note="This looks like lecture notes, not a research paper.",
+        document_type="lecture_notes_or_slides",
+        risk_domain="none",
+        refinement_supported=True,
     )
     cot_response = CotSummaryResponse(
         problem=section,
@@ -161,6 +258,9 @@ def test_optional_assumption_and_document_note_for_both_prompts(monkeypatch: pyt
         reasoning_notes=[],
         refinement_assumption="Assumed 'better' means clearer method steps.",
         document_note="This looks like lecture notes, not a research paper.",
+        document_type="lecture_notes_or_slides",
+        risk_domain="none",
+        refinement_supported=True,
     )
     prompts = []
 
@@ -191,25 +291,29 @@ def test_optional_assumption_and_document_note_for_both_prompts(monkeypatch: pyt
         prompt_text = " ".join(prompt.casefold().split())
         assert "refinement_assumption" in prompt_text
         assert "document_note" in prompt_text
-        assert "if the refinement is vague" in prompt_text
-        assert "does not appear to be a research paper" in prompt_text
+        assert "if a refinement is entered and its meaning is vague" in prompt_text
+        assert "always fill refinement_assumption" in prompt_text
+        assert "document_type" in prompt_text
+        assert "risk_domain" in prompt_text
+        assert "refinement_supported" in prompt_text
+        assert 'if document_type is not "research_paper"' in prompt_text
     for result in (baseline, cot):
         assert result.refinement_assumption == "Assumed 'better' means clearer method steps."
         assert result.document_note == "This looks like lecture notes, not a research paper."
 
-    info_messages = []
-    warning_messages = []
-    monkeypatch.setattr(app_module.st, "info", info_messages.append)
-    monkeypatch.setattr(app_module.st, "warning", warning_messages.append)
-    app_module._render_summary_notes(baseline)
-    app_module._render_refinement_notice(baseline)
-    assert "Assumed 'better' means clearer method steps." in info_messages
-    assert "The refinement request asks about content not covered by the paper." in info_messages
-    assert warning_messages == ["This looks like lecture notes, not a research paper."]
+    callouts = []
+    monkeypatch.setattr(app_module.style, "callout", lambda text, **kwargs: callouts.append((text, kwargs)))
+    app_module._render_summary_notes_with_style(baseline)
+    assert ("Assumed 'better' means clearer method steps.", {"kind": "info"}) in callouts
+    assert any("lecture_notes_or_slides" in text for text, _ in callouts)
+    assert any(
+        "course outlines, learning outcomes, quizzes, slides, and tutorials" in " ".join(prompt.casefold().split())
+        for prompt, _ in prompts
+    )
 
 
 def test_empty_refinement_does_not_show_unsupported_notice(monkeypatch: pytest.MonkeyPatch) -> None:
-    section = SummarySection(summary="This is not covered by the paper.", findings=[])
+    section = SummarySection(summary="The paper's findings are summarized normally.", findings=[])
     response = SummaryResponse(
         problem=section,
         method=section,
@@ -219,6 +323,9 @@ def test_empty_refinement_does_not_show_unsupported_notice(monkeypatch: pytest.M
             findings=[],
             future_work=[],
         ),
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=False,
     )
     result = summarize_pages(
         [PdfPage(number=1, text="A research paper with method and results.")],
@@ -230,10 +337,53 @@ def test_empty_refinement_does_not_show_unsupported_notice(monkeypatch: pytest.M
     notices = []
     monkeypatch.setattr(app_module.st, "info", notices.append)
 
-    app_module._render_refinement_notice(result)
+    monkeypatch.setattr(app_module.style, "callout", lambda text, **kwargs: notices.append(text))
+    app_module._render_summary_notes_with_style(result)
 
     assert result.refinement_requested is None
-    assert notices == []
+    assert "The refinement request asks about content not covered by the paper." not in notices
+
+
+def test_medical_paper_renders_high_risk_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    section = CheckedSection(summary="Summary.", findings=[])
+    summary = CheckedSummary(
+        document_name="medical-study.pdf",
+        problem=section,
+        method=section,
+        key_findings=section,
+        limitations=section,
+        risk_domain="medical",
+    )
+    notices = []
+    monkeypatch.setattr(
+        app_module.style,
+        "callout",
+        lambda text, **kwargs: notices.append((text, kwargs)),
+    )
+    app_module._render_summary_notes_with_style(summary)
+
+    assert (
+        "Medical paper: this summary is not for clinical decisions. "
+        "Verify against the full paper and get expert review.",
+        {"kind": "warn"},
+    ) in notices
+
+
+def test_legacy_checked_summary_defaults_missing_classification_fields() -> None:
+    section = CheckedSection(summary="Summary.", findings=[])
+    legacy_data = {
+        "document_name": "old-run.pdf",
+        "problem": section.model_dump(),
+        "method": section.model_dump(),
+        "key_findings": section.model_dump(),
+        "limitations": section.model_dump(),
+    }
+
+    restored = CheckedSummary.model_validate(legacy_data)
+
+    assert restored.document_type == "research_paper"
+    assert restored.risk_domain == "none"
+    assert restored.refinement_supported is True
 
 
 def test_happy_path_with_fake_llm_checks_exact_quote() -> None:
@@ -266,6 +416,9 @@ def test_happy_path_with_fake_llm_checks_exact_quote() -> None:
                 ),
             ],
         ),
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=True,
         key_findings=SummarySection(
             summary="It reports performance.",
             findings=[
@@ -359,6 +512,9 @@ def test_quote_found_in_another_retrieved_chunk_corrects_citation() -> None:
         method=SummarySection(summary="Not available.", findings=[]),
         key_findings=SummarySection(summary="Not available.", findings=[]),
         limitations=LimitationsSection(summary="Not available.", findings=[], future_work=[]),
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=True,
     )
 
     result = summarize_pages(
@@ -399,6 +555,9 @@ def test_quote_spanning_two_chunks_is_found_in_full_page_text() -> None:
             ],
         ),
         limitations=LimitationsSection(summary="Not available.", findings=[], future_work=[]),
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=True,
     )
 
     result = summarize_pages(
@@ -440,6 +599,9 @@ def test_page_fallback_checks_next_page_but_keeps_start_page() -> None:
             ],
         ),
         limitations=LimitationsSection(summary="Not available.", findings=[], future_work=[]),
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=True,
     )
 
     result = summarize_pages(
@@ -470,6 +632,9 @@ def test_compare_reuses_retrieval_and_calls_prompts_in_order(monkeypatch: pytest
         method=SummarySection(summary="An experiment.", findings=[]),
         key_findings=SummarySection(summary="A measured outcome.", findings=[]),
         limitations=LimitationsSection(summary="Not stated.", findings=[], future_work=[]),
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=True,
     )
     cot_response = CotSummaryResponse(
         problem=baseline_response.problem,
@@ -477,6 +642,9 @@ def test_compare_reuses_retrieval_and_calls_prompts_in_order(monkeypatch: pytest
         key_findings=baseline_response.key_findings,
         limitations=baseline_response.limitations,
         reasoning_notes=["Dataset and result inventory from chunk p1-c0."],
+        document_type="research_paper",
+        risk_domain="none",
+        refinement_supported=True,
     )
     call_schemas = []
     call_prompts = []

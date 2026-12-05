@@ -102,21 +102,6 @@ def _render_reasoning_notes(notes: list[str] | None) -> None:
             st.caption("No datasets, numeric results, or comparisons were identified.")
 
 
-def _render_summary_notes(summary: CheckedSummary) -> None:
-    if summary.document_note:
-        st.warning(summary.document_note)
-    if summary.refinement_assumption:
-        st.info(summary.refinement_assumption)
-
-
-def _render_refinement_notice(summary: CheckedSummary) -> None:
-    if summary.refinement_requested and any(
-        "this is not covered by the paper" in getattr(summary, section_name).summary.casefold()
-        for section_name in SECTION_LABELS
-    ):
-        st.info("The refinement request asks about content not covered by the paper.")
-
-
 def _render_finding(checked: CheckedFinding, *, claim_prefix: str = "") -> None:
     claim = checked.finding.claim
     if claim_prefix and not claim.casefold().startswith(f"{claim_prefix.casefold()}:"):
@@ -169,33 +154,32 @@ def _render_summary_sections(summary: CheckedSummary, prepared: PreparedSummary 
 
 
 def _render_summary_notes_with_style(summary: CheckedSummary) -> None:
+    if summary.document_type != "research_paper":
+        style.callout(
+            f"This does not look like a research paper ({summary.document_type}). "
+            "The summary below may not be meaningful.",
+            kind="warn",
+        )
     if summary.document_note:
         style.callout(summary.document_note, kind="warn")
     if summary.refinement_assumption:
         style.callout(summary.refinement_assumption, kind="info")
-    if summary.refinement_requested and any(
-        "this is not covered by the paper" in getattr(summary, section_name).summary.casefold()
-        for section_name in SECTION_LABELS
-    ):
+    if summary.refinement_requested and not summary.refinement_supported:
         style.callout(
             "The refinement request asks about content not covered by the paper.",
             kind="warn",
         )
-
-
-def _render_summary_notes(summary: CheckedSummary) -> None:
-    if summary.document_note:
-        st.warning(summary.document_note)
-    if summary.refinement_assumption:
-        st.info(summary.refinement_assumption)
-
-
-def _render_refinement_notice(summary: CheckedSummary) -> None:
-    if summary.refinement_requested and any(
-        "this is not covered by the paper" in getattr(summary, section_name).summary.casefold()
-        for section_name in SECTION_LABELS
-    ):
-        st.info("The refinement request asks about content not covered by the paper.")
+    if summary.risk_domain != "none":
+        decision_domain = {
+            "medical": "clinical",
+            "legal": "legal",
+            "financial": "financial",
+        }[summary.risk_domain]
+        style.callout(
+            f"{summary.risk_domain.title()} paper: this summary is not for {decision_domain} "
+            "decisions. Verify against the full paper and get expert review.",
+            kind="warn",
+        )
 
 
 def _summary_markdown(summary: CheckedSummary) -> str:

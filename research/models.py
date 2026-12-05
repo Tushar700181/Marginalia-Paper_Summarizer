@@ -35,6 +35,14 @@ class SummaryResponse(BaseModel):
     limitations: LimitationsSection
     refinement_assumption: str | None = None
     document_note: str | None = None
+    document_type: Literal[
+        "research_paper",
+        "review_or_survey",
+        "lecture_notes_or_slides",
+        "other",
+    ]
+    risk_domain: Literal["none", "medical", "legal", "financial"]
+    refinement_supported: bool
 
 
 class CotSummaryResponse(SummaryResponse):
@@ -69,3 +77,11 @@ class CheckedSummary(BaseModel):
     refinement_assumption: str | None = None
     document_note: str | None = None
     refinement_requested: str | None = None
+    document_type: Literal[
+        "research_paper",
+        "review_or_survey",
+        "lecture_notes_or_slides",
+        "other",
+    ] = "research_paper"
+    risk_domain: Literal["none", "medical", "legal", "financial"] = "none"
+    refinement_supported: bool = True
