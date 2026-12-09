@@ -570,7 +570,7 @@ def _render_examples() -> None:
     columns = st.columns(len(EXAMPLE_PAPERS), gap="small")
     for column, (title, authors, arxiv_id) in zip(columns, EXAMPLE_PAPERS, strict=True):
         with column:
-            if st.button(f"**{title}**  \n{authors}", key=f"example_{arxiv_id}", width="stretch"):
+            if st.button(f"**{title}**  \n{authors}  \n*Summarize this paper*", key=f"example_{arxiv_id}", width="stretch"):
                 if _load_arxiv(arxiv_id):
                     st.rerun()
 
@@ -660,11 +660,11 @@ def main() -> None:
         page_title="AI Research Paper Summarizer",
         page_icon="📄",
         layout="wide",
-        initial_sidebar_state="expanded",
+        initial_sidebar_state="auto",
     )
     style.inject_css()
     model_name = _configured_model()
-    style.hero(model_name=model_name)
+    masthead = st.empty()  # filled at the end, once we know whether there are results
 
     with st.sidebar:
         st.markdown("### Paper")
@@ -764,6 +764,9 @@ def main() -> None:
     with safety_tab:
         render_safety()
 
+    with masthead:
+        has_results = any(st.session_state.get(k) for k in ("summary", "comparison", "answers"))
+        style.hero(model_name=model_name, compact=has_results)
     style.footer(model_name)
 
 
