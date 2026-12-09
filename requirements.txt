@@ -1,6 +1,5 @@
-google-genai
-pydantic
-python-dotenv
-pypdf
-streamlit
-pytest
+google-genai>=3.8
+pydantic>=2.10
+python-dotenv>=1.0
+pypdf>=5.0
+streamlit>=1.50

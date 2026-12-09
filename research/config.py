@@ -14,6 +14,13 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE_VAR = "PAPER_SUMMARIZER_ENV_FILE"
 CONFIG_FILE_VAR = "PAPER_SUMMARIZER_CONFIG_FILE"
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
+PROVIDERS = {
+    # provider -> (API key variable, model variable, default model)
+    "gemini": ("GEMINI_API_KEY", "GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
+    "groq": ("GROQ_API_KEY", "GROQ_MODEL", DEFAULT_GROQ_MODEL),
+}
+PLACEHOLDER_KEYS = {"your-key-here", "changeme", "xxx"}
 
 
 class ConfigError(Exception):
@@ -26,6 +33,7 @@ class _Section(BaseModel):
 
 class LLMSettings(_Section):
     provider: str
+    fallback: str | None = None
     models: dict[str, str]
     temperature: float = Field(ge=0, le=2)
     request_timeout_seconds: float = Field(gt=0)
@@ -41,6 +49,7 @@ class AppSettings(_Section):
     chunk_min_chars: int = Field(ge=50)
     chunk_max_chars: int = Field(ge=100)
     chunks_per_section: int = Field(ge=1)
+    chunks_per_question: int = Field(default=6, ge=1, le=20)
     bm25_k1: float = Field(gt=0, le=5)
     bm25_b: float = Field(ge=0, le=1)
     min_quote_chars: int = Field(ge=5)
@@ -59,6 +68,17 @@ class Settings(_Section):
     def secret_values(self) -> list[str]:
         return [value.get_secret_value() for value in self.api_keys.values()]
 
+    def provider_chain(self) -> list[str]:
+        """Providers to try, in order: the primary, then the fallback (only those with a key)."""
+        chain = [self.llm.provider]
+        if self.llm.fallback and self.llm.fallback not in chain:
+            chain.append(self.llm.fallback)
+        return [name for name in chain if PROVIDERS[name][0] in self.api_keys]
+
+
+def _lookup(name: str, environ: Mapping[str, str], file_values: Mapping[str, str | None]) -> str:
+    return str(environ.get(name) or file_values.get(name) or "").strip()
+
 
 def load_settings(
     env_file: Path | None = None,
@@ -71,15 +91,15 @@ def load_settings(
     if not config_file.is_file():
         raise ConfigError(f"Config file not found: {config_file}")
     file_values = dotenv_values(env_file) if env_file.is_file() else {}
-    configured_model = environ.get("GEMINI_MODEL") or file_values.get("GEMINI_MODEL")
-    gemini_model = str(configured_model).strip() if configured_model else DEFAULT_GEMINI_MODEL
-    if not gemini_model:
-        gemini_model = DEFAULT_GEMINI_MODEL
+    models = {
+        name: _lookup(model_var, environ, file_values) or default
+        for name, (_, model_var, default) in PROVIDERS.items()
+    }
     try:
         with config_file.open("rb") as stream:
             raw = tomllib.load(stream)
         llm_raw = dict(raw.get("llm", {}))
-        llm_raw["models"] = {"gemini": gemini_model}
+        llm_raw["models"] = models
         llm = LLMSettings.model_validate(llm_raw)
         app = AppSettings.model_validate(raw.get("app", {}))
     except tomllib.TOMLDecodeError as exc:
@@ -93,15 +113,22 @@ def load_settings(
 
     if set(raw) - {"llm", "app", "logging"}:
         raise ConfigError(f"Config file {config_file} has unknown sections: {sorted(set(raw) - {'llm', 'app', 'logging'})}")
-    if llm.provider != "gemini" or "gemini" not in llm.models:
-        raise ConfigError("Only the gemini provider is supported; configure llm.models.gemini")
+    for name in (llm.provider, llm.fallback):
+        if name is not None and name not in PROVIDERS:
+            raise ConfigError(f"Unknown LLM provider {name!r}; choose from {sorted(PROVIDERS)}")
 
-    value = environ.get("GEMINI_API_KEY") or file_values.get("GEMINI_API_KEY") or ""
-    if not value.strip() or value.strip().lower() in {"your-key-here", "changeme", "xxx"}:
-        raise ConfigError(f"GEMINI_API_KEY is missing or still a placeholder; set it in {env_file}")
+    api_keys: dict[str, SecretStr] = {}
+    for key_var, _, _ in PROVIDERS.values():
+        value = _lookup(key_var, environ, file_values)
+        if value and value.lower() not in PLACEHOLDER_KEYS:
+            api_keys[key_var] = SecretStr(value)
+    wanted = [name for name in (llm.provider, llm.fallback) if name]
+    if not any(PROVIDERS[name][0] in api_keys for name in wanted):
+        names = " or ".join(PROVIDERS[name][0] for name in wanted)
+        raise ConfigError(f"{names} is missing or still a placeholder; set it in {env_file} or the environment")
     return Settings(
         llm=llm,
         app=app,
         logging_level=str(raw.get("logging", {}).get("level", "INFO")),
-        api_keys={"GEMINI_API_KEY": SecretStr(value.strip())},
+        api_keys=api_keys,
     )

@@ -71,8 +71,41 @@ class LLMOutputError(LLMError):
     """The reply never matched the schema within the retry budget."""
 
 
+class FallbackProvider:
+    """Tries providers in order. A temporary failure (rate limit, outage) moves on
+    to the next provider; the last provider's error is raised if all fail."""
+
+    def __init__(self, providers: list[LLMProvider]):
+        if not providers:
+            raise LLMProviderError("No LLM provider has an API key configured")
+        self.providers = providers
+        self.last_used: LLMProvider = providers[0]
+
+    @property
+    def name(self) -> str:
+        return "+".join(p.name for p in self.providers)
+
+    @property
+    def model(self) -> str:
+        return self.last_used.model
+
+    def generate(self, prompt: str, json_schema: dict) -> LLMResponse:
+        for index, provider in enumerate(self.providers):
+            try:
+                resp = provider.generate(prompt, json_schema)
+            except RetryableError as exc:
+                if index == len(self.providers) - 1:
+                    raise
+                logger.warning("llm_fallback from=%s to=%s reason=%s",
+                               provider.name, self.providers[index + 1].name, exc.status)
+                continue
+            self.last_used = provider
+            return resp
+        raise AssertionError("unreachable")
+
+
 def make_provider(settings: Settings, provider: str | None = None, model: str | None = None) -> LLMProvider:
-    """Build a provider from config. `provider`/`model` override config (provider test only)."""
+    """Build one provider from config. `provider`/`model` override config."""
     name = provider or settings.llm.provider
     model = model or settings.llm.models.get(name)
     if not model:
@@ -90,6 +123,12 @@ def make_provider(settings: Settings, provider: str | None = None, model: str | 
     raise LLMProviderError(f"Unknown provider: {name}")
 
 
+def make_default_provider(settings: Settings) -> LLMProvider:
+    """The configured primary provider, falling back to the secondary one when it has a key."""
+    chain = [make_provider(settings, name) for name in settings.provider_chain()]
+    return chain[0] if len(chain) == 1 else FallbackProvider(chain)
+
+
 _default: tuple[LLMProvider, LLMSettings] | None = None
 
 
@@ -97,7 +136,7 @@ def _get_default() -> tuple[LLMProvider, LLMSettings]:
     global _default
     if _default is None:
         settings = load_settings()
-        _default = (make_provider(settings), settings.llm)
+        _default = (make_default_provider(settings), settings.llm)
     return _default
 
 
@@ -225,6 +264,7 @@ def call_llm(
     try:
         result = _call(prompt, output_schema, purpose, provider, llm_settings, sleep, rec, clock)
         rec.status = "ok"
+        rec.model = provider.model  # a fallback chain reports the model that actually answered
         return result
     except LLMOutputError as exc:
         rec.status, rec.error = "invalid_output", str(exc)

@@ -1,5 +1,6 @@
 [llm]
 provider = "gemini"
+fallback = "groq"      # used when Gemini is rate-limited or down (needs GROQ_API_KEY)
 temperature = 0.1
 request_timeout_seconds = 60
 max_validation_retries = 1
@@ -13,6 +14,7 @@ max_pdf_bytes = 20000000
 chunk_min_chars = 250
 chunk_max_chars = 1400
 chunks_per_section = 5
+chunks_per_question = 6
 bm25_k1 = 1.5
 bm25_b = 0.75
 min_quote_chars = 20

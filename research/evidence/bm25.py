@@ -41,7 +41,7 @@ class BM25:
 
     def score(self, query: Sequence[str]) -> list[float]:
         out = []
-        for tf, dl in zip(self.tfs, self.lens):
+        for tf, dl in zip(self.tfs, self.lens, strict=True):
             s = 0.0
             norm = self.k1 * (1 - self.b + self.b * (dl / self.avgdl if self.avgdl else 0))
             for q in query:

@@ -154,7 +154,7 @@ def _match_adjacent_pages(
     return match, match_page
 
 
-def _check_finding(
+def check_finding(
     finding: Finding,
     retrieved_chunks: list[ResearchChunk],
     chunks_by_id: dict[str, ResearchChunk],
@@ -271,7 +271,7 @@ def summarize_prepared(
         checked_sections[section] = CheckedSection(
             summary=output.summary,
             findings=[
-                _check_finding(
+                check_finding(
                     finding,
                     prepared.retrieved_chunks,
                     prepared.chunks_by_id,
@@ -281,7 +281,7 @@ def summarize_prepared(
                 for finding in output.findings
             ],
             future_work=[
-                _check_finding(
+                check_finding(
                     finding,
                     prepared.retrieved_chunks,
                     prepared.chunks_by_id,
@@ -376,7 +376,7 @@ def compare_prepared(
             return PromptRun(
                 summary=None,
                 elapsed_seconds=elapsed,
-                error=f"Gemini rate limit reached during the {label} call. Wait before retrying.",
+                error=f"LLM rate limit reached during the {label} call. Wait before retrying.",
             )
         return PromptRun(summary=summary, elapsed_seconds=perf_counter() - started)
 
@@ -385,7 +385,7 @@ def compare_prepared(
         cot = PromptRun(
             summary=None,
             elapsed_seconds=0,
-            error="Chain of Thought call skipped because the baseline call hit Gemini's rate limit.",
+            error="Chain of Thought call skipped because the baseline call hit the LLM rate limit.",
         )
     else:
         cot = run_variant("cot")
