@@ -85,3 +85,21 @@ class CheckedSummary(BaseModel):
     ] = "research_paper"
     risk_domain: Literal["none", "medical", "legal", "financial"] = "none"
     refinement_supported: bool = True
+
+
+class AnswerResponse(BaseModel):
+    """Model output for one "Ask the paper" question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answerable: bool
+    answer: str
+    findings: list[Finding]
+
+
+class CheckedAnswer(BaseModel):
+    question: str
+    answerable: bool
+    answer: str
+    findings: list[CheckedFinding]
+    evidence: list[tuple[str, int, float]]  # (chunk id, page, BM25 score) sent to the model
