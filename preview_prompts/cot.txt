@@ -1,4 +1,0 @@
-PREVIEW PLACEHOLDER: your real prompts/cot.txt is shown here.
-
-Step 1: list every dataset, number and comparison...
-$document_context

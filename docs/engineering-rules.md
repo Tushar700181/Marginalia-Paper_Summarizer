@@ -1,14 +1,14 @@
-# AI Research Paper Summarizer — project rules
+# Engineering rules
 
 ## What this project is
 An educational Streamlit app that extracts page-numbered text from a research PDF,
-retrieves evidence with BM25, asks Gemini for four structured summary sections, and
+retrieves evidence with BM25, asks the LLM (Gemini, Groq fallback) for four structured summary sections, and
 checks each cited quote against its source chunk.
 
 ## Hard rules
 - Work in small steps and explain the plan before changing code.
 - Keep the implementation simple and focused on PDF summarization.
-- Do not add a vector database, agents, databases, async processing, or frameworks.
+- No vector database, agents, databases, async processing, or heavy frameworks.
 - Ask before adding dependencies beyond `requirements.txt`.
 - Ask before committing. Never commit `.env`, uploaded papers, generated outputs, or API keys.
 - A task is complete only when behavior works and tests pass; report actual output.

@@ -7,6 +7,7 @@ from pydantic import SecretStr
 from pypdf import PdfWriter
 
 import app as app_module
+from research import summarizer as summarizer_module
 from research.config import AppSettings, LLMSettings, Settings
 from research.evidence.chunking import chunk_page
 from research.llm import RateLimitError
@@ -20,7 +21,6 @@ from research.models import (
     SummarySection,
 )
 from research.pdf import PdfInputError, PdfPage, extract_pdf_pages
-from research import summarizer as summarizer_module
 from research.summarizer import compare_pages, summarize_pages
 
 

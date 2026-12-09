@@ -17,8 +17,8 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
-from difflib import SequenceMatcher
 from collections.abc import Iterable
+from difflib import SequenceMatcher
 from typing import Literal
 
 from pydantic import BaseModel
