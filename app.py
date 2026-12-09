@@ -7,23 +7,25 @@ from pathlib import Path
 from time import perf_counter
 
 import streamlit as st
-from dotenv import dotenv_values
 
+from research.arxiv import fetch_arxiv_pdf
 from research.config import (
     DEFAULT_GEMINI_MODEL,
-    PROJECT_ROOT,
     ConfigError,
+    Settings,
     load_settings,
 )
 from research.llm import LLMError, RateLimitError
 from research.log import setup_logging
 from research.models import (
+    CheckedAnswer,
     CheckedFinding,
     CheckedSummary,
     CotSummaryResponse,
     SummaryResponse,
 )
 from research.pdf import PdfInputError, extract_pdf_pages
+from research.qa import ask_paper
 from research.run_store import save_run
 from research.summarizer import (
     PreparedSummary,
@@ -50,10 +52,54 @@ HUMAN_REVIEW_NOTE = (
 )
 
 
+PROVIDER_NAMES = {"gemini": "Gemini", "groq": "Groq"}
+# Per-browser-session caps for a public demo (DEMO_MODE=1), so one visitor
+# cannot use up the shared free-tier API quota.
+DEMO_LIMITS = {"summaries": 5, "questions": 15}
+CONFIRM_LABEL = (
+    "This paper is public and not confidential. Its text is sent to Google Gemini (or Groq), "
+    "whose free tiers may use submitted data."
+)
+
+
+def _demo_mode() -> bool:
+    return os.environ.get("DEMO_MODE", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _provider_label(settings: Settings) -> str:
+    chain = settings.provider_chain()
+    primary = chain[0]
+    label = f"{PROVIDER_NAMES[primary]} ({settings.llm.models[primary]})"
+    if len(chain) > 1:
+        label += f", {PROVIDER_NAMES[chain[1]]} fallback ready"
+    return label
+
+
 def _configured_model() -> str:
-    env_file = Path(os.environ.get("PAPER_SUMMARIZER_ENV_FILE", PROJECT_ROOT / ".env"))
-    file_values = dotenv_values(env_file) if env_file.is_file() else {}
-    return (os.environ.get("GEMINI_MODEL") or file_values.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip()
+    try:
+        settings = load_settings()
+    except ConfigError:
+        return DEFAULT_GEMINI_MODEL
+    chain = settings.provider_chain()
+    names = [settings.llm.models[chain[0]]]
+    if len(chain) > 1:
+        names.append(f"{settings.llm.models[chain[1]]} fallback")
+    return " · ".join(names)
+
+
+def _within_limit(kind: str) -> bool:
+    """Count one use of `kind`; False (with a message) once the demo cap is reached."""
+    if not _demo_mode():
+        return True
+    used = st.session_state.get(f"used_{kind}", 0)
+    if used >= DEMO_LIMITS[kind]:
+        st.warning(
+            f"This public demo allows {DEMO_LIMITS[kind]} {kind} per visit to stay within free API limits. "
+            "Run it locally (see the README) for unlimited use."
+        )
+        return False
+    st.session_state[f"used_{kind}"] = used + 1
+    return True
 
 
 def _findings(summary: CheckedSummary) -> list[CheckedFinding]:
@@ -117,11 +163,12 @@ def _render_finding(checked: CheckedFinding, *, claim_prefix: str = "") -> None:
         checked.page_number if checked.page_number is not None else "unknown",
         checked.finding.chunk_id,
     )
-    with st.expander("Show quote"):
-        style.quote_block(checked.finding.quote)
+    style.quote_block(checked.finding.quote)
+    if checked.verification_status != "exact":
+        note = checked.verification_note
         if checked.matched_quote and checked.matched_quote != checked.finding.quote:
-            st.caption(f"Matched source text: “{checked.matched_quote}”")
-        st.caption(checked.verification_note)
+            note += f" Text in the PDF: “{checked.matched_quote}”"
+        st.caption(note)
 
 
 def _render_evidence(prepared: PreparedSummary | None, section_name: str) -> None:
@@ -138,7 +185,7 @@ def _render_evidence(prepared: PreparedSummary | None, section_name: str) -> Non
 def _render_summary_sections(summary: CheckedSummary, prepared: PreparedSummary | None = None) -> None:
     for section_name, label in SECTION_LABELS.items():
         section = getattr(summary, section_name)
-        with st.container(border=True):
+        with st.container():
             style.section_header(
                 label,
                 section.summary,
@@ -231,10 +278,7 @@ def _comparison_markdown(comparison: PromptComparison) -> str:
 
 
 def _render_metrics(summary: CheckedSummary, elapsed_seconds: float) -> None:
-    metrics = _summary_metrics(summary, elapsed_seconds)
-    columns = st.columns(5)
-    for column, (label, value) in zip(columns, metrics.items()):
-        column.metric(label, value)
+    style.stats_line(_summary_metrics(summary, elapsed_seconds))
 
 
 def _render_summary(
@@ -258,7 +302,7 @@ def _render_summary(
         data=_summary_markdown(summary),
         file_name=f"{Path(summary.document_name).stem or 'summary'}-summary.md",
         mime="text/markdown",
-        use_container_width=True,
+        width="stretch",
     )
 
 
@@ -328,7 +372,7 @@ def _render_comparison(
         data=_comparison_markdown(comparison),
         file_name=f"{Path(paper_name).stem or 'paper'}-comparison.md",
         mime="text/markdown",
-        use_container_width=True,
+        width="stretch",
     )
 
 
@@ -341,6 +385,8 @@ def _prompt_run_data(run: PromptRun) -> dict:
 
 
 def _save_and_report(paper_name: str, prompt_type: str, result: dict) -> None:
+    if _demo_mode():  # the hosted demo keeps no files
+        return
     try:
         output_path = save_run(paper_name, prompt_type, result)
     except OSError as exc:
@@ -374,7 +420,7 @@ def _run_pipeline(
         try:
             settings = load_settings()
             setup_logging(settings.logging_level, settings.secret_values())
-            model_name = settings.llm.models[settings.llm.provider]
+            model_name = _provider_label(settings)
             pages = extract_pdf_pages(pdf_name, pdf_bytes, max_bytes=settings.app.max_pdf_bytes)
             progress.write(f"Extracted text from {len(pages)} pages.")
             progress.update(label=f"Extracted text from {len(pages)} pages", state="running")
@@ -390,7 +436,7 @@ def _run_pipeline(
             if prompt_variant == "compare":
                 def report_call(variant: str) -> None:
                     label = "Baseline" if variant == "baseline" else "Chain of Thought"
-                    progress.write(f"Calling Gemini ({model_name}) — {label}.")
+                    progress.write(f"Calling {model_name} — {label}.")
 
                 if llm is None:
                     comparison = compare_prepared(
@@ -416,7 +462,7 @@ def _run_pipeline(
                 ]
             else:
                 variant = "cot" if prompt_variant == "cot" else "baseline"
-                progress.write(f"Calling Gemini ({model_name}).")
+                progress.write(f"Calling {model_name}.")
                 if llm is None:
                     summary = summarize_prepared(
                         prepared,
@@ -448,14 +494,14 @@ def _run_pipeline(
             )
         except RateLimitError:
             elapsed = perf_counter() - pipeline_started
-            progress.update(label="Gemini rate limit reached", state="error", expanded=True)
-            st.warning("Gemini rate limit reached. Wait before retrying.")
+            progress.update(label="LLM rate limit reached", state="error", expanded=True)
+            st.warning("The free LLM rate limit was reached. Wait a minute before retrying.")
             _save_and_report(
                 paper_name,
                 prompt_variant,
                 {
                     "elapsed_seconds": elapsed,
-                    "error": "Gemini rate limit reached. Wait before retrying.",
+                    "error": "LLM rate limit reached. Wait before retrying.",
                 },
             )
         except (ConfigError, PdfInputError, ValueError, LLMError) as exc:
@@ -471,125 +517,215 @@ def _run_pipeline(
     return summary, comparison, prepared, elapsed
 
 
+def _set_paper(name: str, content: bytes) -> None:
+    """Store the chosen paper; a different paper clears old results and the confirmation."""
+    if st.session_state.get("pdf_name") != name or st.session_state.get("pdf_bytes") != content:
+        st.session_state["paper_public_confirmation"] = False
+        for key in ("summary", "comparison", "prepared", "answers", "qa_prepared"):
+            st.session_state.pop(key, None)
+    st.session_state["pdf_name"] = name
+    st.session_state["pdf_bytes"] = content
+
+
+def _render_paper_input() -> None:
+    upload_tab, arxiv_tab = st.tabs(["Upload PDF", "From arXiv"])
+    with upload_tab:
+        upload = st.file_uploader("Research paper (PDF)", type=["pdf"])
+        if upload is not None:
+            _set_paper(upload.name, upload.getvalue())
+    with arxiv_tab:
+        arxiv_text = st.text_input("arXiv ID or link", placeholder="1706.03762 or https://arxiv.org/abs/1706.03762")
+        if st.button("Fetch from arXiv", width="stretch"):
+            try:
+                settings = load_settings()
+                with st.spinner("Downloading from arxiv.org..."):
+                    name, content = fetch_arxiv_pdf(arxiv_text, max_bytes=settings.app.max_pdf_bytes)
+            except (ConfigError, PdfInputError) as exc:
+                st.error(str(exc))
+            else:
+                _set_paper(name, content)
+                # arXiv papers are public by definition, so the confirmation is satisfied.
+                st.session_state["paper_public_confirmation"] = True
+                st.session_state["from_arxiv"] = name
+    if st.session_state.get("pdf_name"):
+        source = " (from arXiv)" if st.session_state.get("from_arxiv") == st.session_state["pdf_name"] else ""
+        st.caption(f"Selected paper: **{st.session_state['pdf_name']}**{source}")
+
+
+def _qa_prepared() -> PreparedSummary | None:
+    """Chunks for Q&A: reuse the summary's, or build them from the PDF (no LLM call)."""
+    prepared = st.session_state.get("prepared") or st.session_state.get("qa_prepared")
+    if prepared is not None:
+        return prepared
+    settings = load_settings()
+    pages = extract_pdf_pages(
+        st.session_state.get("pdf_name"),
+        st.session_state.get("pdf_bytes"),
+        max_bytes=settings.app.max_pdf_bytes,
+    )
+    prepared = prepare_summary(pages, settings)
+    st.session_state["qa_prepared"] = prepared
+    return prepared
+
+
+def _render_answer(answer: CheckedAnswer) -> None:
+    with st.container(border=True):
+        st.markdown(f"**Q: {answer.question}**")
+        if answer.answerable:
+            st.markdown(answer.answer)
+        else:
+            style.callout(answer.answer, kind="warn", title="Not answered by the paper.")
+        for finding in answer.findings:
+            _render_finding(finding)
+        with st.expander("Evidence retrieved for this question"):
+            if not answer.evidence:
+                st.caption("No chunks matched the question.")
+            for chunk_id, page, score in answer.evidence:
+                st.caption(f"{chunk_id} · Page {page} · BM25 {score:.6f}")
+
+
+def _render_ask_tab(confirmed: bool) -> None:
+    style.panel_title(
+        "Ask the paper",
+        "Questions are answered only from the paper's text. Every supporting quote is checked against the PDF.",
+    )
+    if not st.session_state.get("pdf_name"):
+        style.empty_state()
+        return
+    with st.form("ask_form", clear_on_submit=True, border=False):
+        question = st.text_input(
+            "Your question",
+            placeholder="For example: Which datasets were used for evaluation?",
+        )
+        asked = st.form_submit_button("Ask", type="primary", disabled=not confirmed)
+    if not confirmed:
+        st.caption("Confirm the paper is public (left panel) to ask questions.")
+    if asked and question.strip() and _within_limit("questions"):
+        try:
+            prepared = _qa_prepared()
+            settings = load_settings()
+            setup_logging(settings.logging_level, settings.secret_values())
+            with st.spinner(f"Retrieving evidence and asking {_provider_label(settings)}..."):
+                answer = ask_paper(prepared, question, settings)
+        except RateLimitError:
+            st.warning("The free LLM rate limit was reached. Wait a minute before asking again.")
+        except (ConfigError, PdfInputError, ValueError, LLMError) as exc:
+            st.error(str(exc))
+        else:
+            st.session_state.setdefault("answers", []).insert(0, answer)
+    for answer in st.session_state.get("answers", []):
+        _render_answer(answer)
+
+
 def main() -> None:
     st.set_page_config(
         page_title="AI Research Paper Summarizer",
         page_icon="📄",
         layout="wide",
+        initial_sidebar_state="expanded",
     )
     style.inject_css()
-    style.hero(model_name=_configured_model())
+    model_name = _configured_model()
+    style.hero(model_name=model_name)
 
-    left, right = st.columns([0.34, 0.66], gap="large")
-    with left:
-        with st.container(border=True):
-            style.panel_title("Paper & options", "Public papers only. Text-based PDFs.")
-            upload = st.file_uploader("Research paper (PDF)", type=["pdf"])
-            if upload is not None:
-                uploaded_bytes = upload.getvalue()
-                if (
-                    st.session_state.get("pdf_name") != upload.name
-                    or st.session_state.get("pdf_bytes") != uploaded_bytes
-                ):
-                    st.session_state["paper_public_confirmation"] = False
-                    st.session_state.pop("summary", None)
-                    st.session_state.pop("comparison", None)
-                    st.session_state.pop("prepared", None)
-                st.session_state["pdf_name"] = upload.name
-                st.session_state["pdf_bytes"] = uploaded_bytes
+    with st.sidebar:
+        st.markdown("### Paper")
+        _render_paper_input()
 
-            prompt_labels = {
-                "Baseline": "One direct, evidence-grounded summary.",
-                "Chain of Thought": "Lists datasets, numbers and comparisons before selecting findings.",
-                "Compare both": "Runs both prompts on the same retrieved chunks.",
-            }
-            selected_prompt = st.selectbox("Prompt", list(prompt_labels))
-            st.caption(prompt_labels[selected_prompt])
-            prompt_variant = {
-                "Baseline": "baseline",
-                "Chain of Thought": "cot",
-                "Compare both": "compare",
-            }[selected_prompt]
-            refinement = st.text_area(
-                "Refine (optional)",
-                placeholder="For example: emphasize the study design.",
-                height=90,
-            )
-            confirmed = st.checkbox(
-                "I confirm this paper is publicly available and not confidential "
-                "(the text is sent to Gemini, whose free tier may use submitted data).",
-                key="paper_public_confirmation",
-            )
-            if not confirmed:
-                st.warning("Confirm the paper is public and non-confidential before sending it to Gemini.")
-            summarize_clicked = st.button(
-                "Summarize",
-                disabled=not confirmed,
-                type="primary",
-                use_container_width=True,
-            )
-            refine_clicked = st.button(
-                "Refine summary",
-                disabled=not confirmed,
-                use_container_width=True,
+        prompt_labels = {
+            "Baseline": "One direct, evidence-grounded summary.",
+            "Chain of Thought": "Lists datasets, numbers and comparisons before selecting findings.",
+            "Compare both": "Runs both prompts on the same retrieved chunks.",
+        }
+        selected_prompt = st.selectbox("Prompt", list(prompt_labels))
+        st.caption(prompt_labels[selected_prompt])
+        prompt_variant = {
+            "Baseline": "baseline",
+            "Chain of Thought": "cot",
+            "Compare both": "compare",
+        }[selected_prompt]
+        refinement = st.text_area(
+            "Refine (optional)",
+            placeholder="For example: emphasize the study design.",
+            height=90,
+        )
+        confirmed = st.checkbox(CONFIRM_LABEL, key="paper_public_confirmation")
+        summarize_clicked = st.button(
+            "Summarize",
+            disabled=not confirmed,
+            type="primary",
+            width="stretch",
+        )
+        refine_clicked = st.button(
+            "Refine summary",
+            disabled=not confirmed,
+            width="stretch",
+        )
+        if _demo_mode():
+            st.caption(
+                f"Public demo: up to {DEMO_LIMITS['summaries']} summaries and "
+                f"{DEMO_LIMITS['questions']} questions per visit."
             )
 
-    with right:
-        summary_tab, how_tab, safety_tab = st.tabs(["Summary", "How it works", "Safety & limits"])
-        with summary_tab:
-            if summarize_clicked or refine_clicked:
-                action = "refine" if refine_clicked else "summarize"
-                result, comparison, prepared, elapsed = _run_pipeline(
-                    action,
+    summary_tab, ask_tab, how_tab, safety_tab = st.tabs(
+        ["Summary", "Ask the paper", "How it works", "Safety & limits"]
+    )
+    with summary_tab:
+        if (summarize_clicked or refine_clicked) and _within_limit("summaries"):
+            action = "refine" if refine_clicked else "summarize"
+            result, comparison, prepared, elapsed = _run_pipeline(
+                action,
+                prompt_variant,
+                refinement,
+                st.session_state.get("pdf_name", "Research paper"),
+                st.session_state.get("pdf_name"),
+                st.session_state.get("pdf_bytes"),
+            )
+            st.session_state.pop("summary", None)
+            st.session_state.pop("comparison", None)
+            if result:
+                st.session_state["summary"] = result
+                st.session_state["prepared"] = prepared
+                _save_and_report(
+                    result.document_name,
                     prompt_variant,
-                    refinement,
-                    st.session_state.get("pdf_name", "Research paper"),
-                    st.session_state.get("pdf_name"),
-                    st.session_state.get("pdf_bytes"),
+                    {"elapsed_seconds": elapsed, "summary": result.model_dump(mode="json")},
                 )
-                st.session_state.pop("summary", None)
-                st.session_state.pop("comparison", None)
-                if result:
-                    st.session_state["summary"] = result
-                    st.session_state["prepared"] = prepared
-                    _save_and_report(
-                        result.document_name,
-                        prompt_variant,
-                        {"elapsed_seconds": elapsed, "summary": result.model_dump(mode="json")},
-                    )
-                if comparison:
-                    st.session_state["comparison"] = comparison
-                    st.session_state["prepared"] = prepared
-                    _save_and_report(
-                        st.session_state.get("pdf_name", "Research paper"),
-                        "compare",
-                        {
-                            "baseline": _prompt_run_data(comparison.baseline),
-                            "cot": _prompt_run_data(comparison.cot),
-                        },
-                    )
-                st.session_state["elapsed_seconds"] = elapsed
-
-            comparison = st.session_state.get("comparison")
-            summary = st.session_state.get("summary")
-            prepared = st.session_state.get("prepared")
-            if comparison is not None:
-                _render_comparison(
+            if comparison:
+                st.session_state["comparison"] = comparison
+                st.session_state["prepared"] = prepared
+                _save_and_report(
                     st.session_state.get("pdf_name", "Research paper"),
-                    comparison,
-                    prepared,
+                    "compare",
+                    {
+                        "baseline": _prompt_run_data(comparison.baseline),
+                        "cot": _prompt_run_data(comparison.cot),
+                    },
                 )
-            elif summary is not None:
-                _render_summary(summary, prepared, st.session_state.get("elapsed_seconds", 0.0))
-            else:
-                style.empty_state()
+            st.session_state["elapsed_seconds"] = elapsed
 
-        with how_tab:
-            render_how_it_works("prompts")
-        with safety_tab:
-            render_safety()
+        comparison = st.session_state.get("comparison")
+        summary = st.session_state.get("summary")
+        prepared = st.session_state.get("prepared")
+        if comparison is not None:
+            _render_comparison(
+                st.session_state.get("pdf_name", "Research paper"),
+                comparison,
+                prepared,
+            )
+        elif summary is not None:
+            _render_summary(summary, prepared, st.session_state.get("elapsed_seconds", 0.0))
+        else:
+            style.empty_state()
 
-    style.footer()
+    with ask_tab:
+        _render_ask_tab(confirmed)
+    with how_tab:
+        render_how_it_works("prompts")
+    with safety_tab:
+        render_safety()
+
+    style.footer(model_name)
 
 
 if __name__ == "__main__":

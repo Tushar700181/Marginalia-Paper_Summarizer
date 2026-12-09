@@ -6,17 +6,17 @@ diagrams keep describing what the code actually does.
 
 _BASE = """
   graph [bgcolor="transparent", fontname="Helvetica", pad="0.25", nodesep="0.35", ranksep="0.45"];
-  node  [shape=box, style="rounded,filled", fillcolor="#FFFFFF", color="#CFC6B3",
-         fontname="Helvetica", fontsize=11, fontcolor="#1B2430", margin="0.18,0.10", penwidth=1.1];
-  edge  [color="#8C8471", arrowsize=0.7, fontname="Helvetica", fontsize=9, fontcolor="#5B6472", penwidth=1.0];
+  node  [shape=box, style="filled", fillcolor="#FFFFFF", color="#BBBBBB",
+         fontname="Helvetica", fontsize=11, fontcolor="#222222", margin="0.18,0.10", penwidth=1.1];
+  edge  [color="#888888", arrowsize=0.7, fontname="Helvetica", fontsize=9, fontcolor="#666666", penwidth=1.0];
 """
 
-_ACCENT = 'fillcolor="#0F5257", fontcolor="#FFFFFF", color="#0F5257"'
-_SOFT = 'fillcolor="#EEF5F5", color="#9FC3C4"'
-_OK = 'fillcolor="#E3F1EC", color="#8CC3AE", fontcolor="#0E5A45"'
-_NORM = 'fillcolor="#ECEFF0", color="#B5C0C1", fontcolor="#3E4E50"'
-_BAD = 'fillcolor="#FBE4E1", color="#E3A39C", fontcolor="#9C2018"'
-_DEC = 'shape=diamond, style="filled", fillcolor="#FFF7E8", color="#E2C88F", fontsize=10, margin="0.05,0.05"'
+_ACCENT = 'fillcolor="#1F4E79", fontcolor="#FFFFFF", color="#1F4E79"'
+_SOFT = 'fillcolor="#F3F5F8", color="#B8C4D2"'
+_OK = 'fillcolor="#FFFFFF", color="#2E6B3A", fontcolor="#2E6B3A"'
+_NORM = 'fillcolor="#FFFFFF", color="#888888", fontcolor="#444444"'
+_BAD = 'fillcolor="#FFFFFF", color="#A4262C", fontcolor="#A4262C"'
+_DEC = 'shape=diamond, style="filled", fillcolor="#FFFFFF", color="#888888", fontsize=10, margin="0.05,0.05"'
 
 
 def pipeline_dot() -> str:
@@ -29,13 +29,13 @@ digraph pipeline {{
   pages   [label="Text per page"];
   chunks  [label="Page-aware chunks"];
   subgraph cluster_r {{
-    label="BM25 retrieval, once per section"; fontsize=10; fontcolor="#5B6472";
-    style="rounded,dashed"; color="#CFC6B3";
+    label="BM25 retrieval, once per section"; fontsize=10; fontcolor="#666666";
+    style="rounded,dashed"; color="#BBBBBB";
     r1 [label="Problem", {_SOFT}]; r2 [label="Method", {_SOFT}];
     r3 [label="Key findings", {_SOFT}]; r4 [label="Limitations", {_SOFT}];
   }}
   prompt  [label="Prompt template + variables\\n(chunks, refinement)"];
-  llm     [label="Gemini JSON\\n(one call per prompt) ", {_ACCENT}];
+  llm     [label="LLM JSON (Gemini, Groq fallback)\\n(one call per prompt) ", {_ACCENT}];
   json    [label="JSON: finding + chunk id + exact quote"];
   verify  [label="Python quote check"];
   ui      [label="Summary with pages, quotes and labels", {_OK}];
