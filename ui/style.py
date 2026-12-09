@@ -26,46 +26,31 @@ _CSS = """
 /* VOICE  everyday tool for students and researchers, confident but calm
    IDEA   a reader's marked-up copy of a paper: highlighter, margin page numbers, proof marks
    PICTURE the annotated page in the masthead; in results, the page map of what was cited
-   COLOUR ultramarine field (sidebar), white paper, ink, highlighter yellow accent, red for problems
+   COLOUR soft blue-grey control column, white paper, ultramarine, ink, highlighter yellow accent, red for problems
    TYPE   Spectral (display + reading text) and Inter (interface)
    LAYOUT blue control column left; title + illustration across the top; article below */
 @import url('https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@400;500;600;700&display=swap');
 
-:root { --ink: #14110F; --muted: #5B5F6E; --rule: #E2E4EC; --ultra: #1D2BD8; --deep: #1622A8; --wash: #EEF0FF; --hl: #FFE15A; --red: #B42318; }
+:root { --ink: #14110F; --muted: #5B5F6E; --rule: #E2E4EC; --ultra: #1D2BD8; --deep: #1622A8; --wash: #EEF0FF; --hl: #FFE15A; --red: #B42318; --side: #EEF0FA; }
 html, body, [class*="css"], p, li, label, input, textarea, button, .stMarkdown { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
 .block-container { padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1080px; }
 header[data-testid="stHeader"] { background: transparent; }
 h1, h2, h3, h4, h5 { font-family: 'Spectral', Georgia, serif !important; font-weight: 500 !important; letter-spacing: -0.01em; color: var(--ink); }
 
-/* ---- sidebar: the blue control column ---- */
-[data-testid="stSidebar"] { background: var(--ultra); }
-[data-testid="stSidebar"] > div { background: var(--ultra); }
-[data-testid="stSidebar"] h3 { color: #fff; font-size: 1.6rem; margin: 0 0 0.1rem; }
-[data-testid="stSidebar"] label, [data-testid="stSidebar"] label p, [data-testid="stSidebar"] .stMarkdown p, [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p { color: #fff !important; }
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"], [data-testid="stSidebar"] [data-testid="stCaptionContainer"] *, [data-testid="stSidebar"] small { color: rgba(255,255,255,0.88) !important; opacity: 1 !important; }
-[data-testid="stSidebar"] [data-baseweb="input"], [data-testid="stSidebar"] [data-baseweb="textarea"], [data-testid="stSidebar"] [data-baseweb="select"] > div { background: #fff !important; border-color: #fff !important; border-radius: 4px; }
-[data-testid="stSidebar"] input, [data-testid="stSidebar"] textarea, [data-testid="stSidebar"] [data-baseweb="select"] * { color: var(--ink) !important; -webkit-text-fill-color: var(--ink); }
-[data-testid="stSidebar"] input::placeholder, [data-testid="stSidebar"] textarea::placeholder { color: #7A7E8C !important; -webkit-text-fill-color: #7A7E8C; }
-[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] { background: rgba(255,255,255,0.08); border: 1px dashed rgba(255,255,255,0.6); border-radius: 4px; }
-[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] * { color: #fff; }
-[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button { background: #fff; border: none; }
-[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button * { color: var(--ink) !important; }
-[data-testid="stSidebar"] [data-testid="stFileUploaderFile"] * { color: #fff !important; }
-[data-testid="stSidebar"] [role="tablist"] { border-bottom: 1px solid rgba(255,255,255,0.3); }
-[data-testid="stSidebar"] [data-testid="stTab"] p { color: rgba(255,255,255,0.72) !important; }
-[data-testid="stSidebar"] [data-testid="stTab"][aria-selected="true"] p { color: #fff !important; font-weight: 600; }
-[data-testid="stSidebar"] .react-aria-SelectionIndicator { background: var(--hl) !important; }
-[data-testid="stSidebar"] button[kind="primary"] { background: var(--hl); color: var(--ink); border: none; font-weight: 600; }
-[data-testid="stSidebar"] button[kind="primary"]:hover { background: #FFEB8A; color: var(--ink); }
+/* ---- sidebar: a soft blue control column ---- */
+[data-testid="stSidebar"], [data-testid="stSidebar"] > div { background: var(--side); }
+[data-testid="stSidebar"] { border-right: 1px solid #D5DAF3; }
+[data-testid="stSidebar"] h3 { color: var(--ink); font-size: 1.6rem; margin: 0 0 0.1rem; }
+[data-testid="stSidebar"] [data-baseweb="input"], [data-testid="stSidebar"] [data-baseweb="textarea"], [data-testid="stSidebar"] [data-baseweb="select"] > div { background: #fff !important; border-color: #C9CFEE !important; border-radius: 4px; }
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] { background: #fff; border: 1px dashed #9AA3DD; border-radius: 4px; }
+[data-testid="stSidebar"] [role="tablist"] { border-bottom: 1px solid #C9CFEE; }
+[data-testid="stSidebar"] [data-testid="stTab"][aria-selected="true"] p { font-weight: 600; }
+[data-testid="stSidebar"] button[kind="primary"] { background: var(--hl); color: var(--ink); border: 1px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); font-weight: 600; }
+[data-testid="stSidebar"] button[kind="primary"]:hover { background: #FFEB8A; color: var(--ink); border-color: var(--ink); }
 [data-testid="stSidebar"] button[kind="primary"] p { color: var(--ink) !important; }
-[data-testid="stSidebar"] button[kind="secondary"] { background: transparent; border: 1px solid rgba(255,255,255,0.7); }
-[data-testid="stSidebar"] button[kind="secondary"] p { color: #fff !important; }
-[data-testid="stSidebar"] button[kind="secondary"]:hover { border-color: #fff; background: rgba(255,255,255,0.08); }
-[data-testid="stSidebar"] button:disabled { opacity: 0.45; }
-[data-testid="stSidebar"] [data-testid="stCheckbox"] label span:first-child { background-color: #fff !important; border-color: #fff !important; }
-[data-testid="stSidebar"] [data-testid="stCheckbox"] label span:first-child svg, [data-testid="stSidebar"] [data-testid="stCheckbox"] label span:first-child path { fill: var(--ultra) !important; color: var(--ultra) !important; }
-[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] * , [data-testid="stSidebarHeader"] * { color: #fff; }
-[data-testid="stSidebar"] hr { border-color: rgba(255,255,255,0.25); }
+[data-testid="stSidebar"] button[kind="primary"]:disabled { box-shadow: none; }
+[data-testid="stSidebar"] button[kind="secondary"] { background: #fff; border: 1px solid #C9CFEE; }
+[data-testid="stSidebar"] button:disabled { opacity: 0.5; }
 
 /* ---- masthead ---- */
 .ps-mast { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: 1.5rem; align-items: end; border-bottom: 2px solid var(--ink); padding-bottom: 1.1rem; margin-bottom: 0.4rem; }
@@ -354,7 +339,7 @@ def empty_state() -> None:
         """
 <div class="ps-empty">
 <h3>Start with a paper</h3>
-<p>Pick a classic below, or upload a PDF or enter an arXiv ID in the blue panel. You get a four-part
+<p>Pick a classic below, or upload a PDF or enter an arXiv ID in the panel on the left. You get a four-part
 summary where every claim carries a quote and a page number, checked against the PDF, and then you
 can ask the paper your own questions.</p>
 </div>
