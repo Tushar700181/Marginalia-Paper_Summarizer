@@ -157,18 +157,19 @@ def _render_finding(checked: CheckedFinding, *, claim_prefix: str = "") -> None:
         "formatted": "normalized",
         "not_found": "flagged",
     }[checked.verification_status]
-    style.finding_card(
+    note = ""
+    if checked.verification_status == "formatted" and "citation corrected" in checked.verification_note:
+        note = "Cited chunk corrected to where the quote actually is."
+    if checked.matched_quote and checked.matched_quote != checked.finding.quote:
+        note += f" Text in the PDF: “{checked.matched_quote}”"
+    style.finding(
         claim,
+        checked.finding.quote,
         status,
         checked.page_number if checked.page_number is not None else "unknown",
         checked.finding.chunk_id,
+        note.strip(),
     )
-    style.quote_block(checked.finding.quote)
-    if checked.verification_status != "exact":
-        note = checked.verification_note
-        if checked.matched_quote and checked.matched_quote != checked.finding.quote:
-            note += f" Text in the PDF: “{checked.matched_quote}”"
-        st.caption(note)
 
 
 def _render_evidence(prepared: PreparedSummary | None, section_name: str) -> None:
@@ -194,7 +195,7 @@ def _render_summary_sections(summary: CheckedSummary, prepared: PreparedSummary 
             for finding in section.findings:
                 _render_finding(finding)
             if section.future_work:
-                st.markdown("**Future work**")
+                st.markdown("##### Future work")
                 for finding in section.future_work:
                     _render_finding(finding, claim_prefix="Future work")
             _render_evidence(prepared, section_name)
@@ -278,7 +279,22 @@ def _comparison_markdown(comparison: PromptComparison) -> str:
 
 
 def _render_metrics(summary: CheckedSummary, elapsed_seconds: float) -> None:
-    style.stats_line(_summary_metrics(summary, elapsed_seconds))
+    style.ledger(_summary_metrics(summary, elapsed_seconds))
+
+
+def _pages_cited(summary: CheckedSummary) -> dict[int, tuple[int, int]]:
+    cited: dict[int, tuple[int, int]] = {}
+    for finding in _findings(summary):
+        if finding.page_number is None:
+            continue
+        ok, bad = cited.get(finding.page_number, (0, 0))
+        cited[finding.page_number] = (ok + finding.verified, bad + (not finding.verified))
+    return cited
+
+
+def _render_page_strip(summary: CheckedSummary, prepared: PreparedSummary | None) -> None:
+    if prepared is not None and prepared.pages_by_number:
+        style.page_strip(max(prepared.pages_by_number), _pages_cited(summary))
 
 
 def _render_summary(
@@ -288,6 +304,7 @@ def _render_summary(
 ) -> None:
     _render_summary_notes_with_style(summary)
     _render_metrics(summary, elapsed_seconds)
+    _render_page_strip(summary, prepared)
     style.status_legend()
     if summary.reasoning_notes is not None:
         _render_reasoning_notes(summary.reasoning_notes)
@@ -527,6 +544,37 @@ def _set_paper(name: str, content: bytes) -> None:
     st.session_state["pdf_bytes"] = content
 
 
+EXAMPLE_PAPERS = [
+    ("Attention Is All You Need", "The Transformer, 2017", "1706.03762"),
+    ("BERT", "Language model pre-training, 2018", "1810.04805"),
+    ("ResNet", "Deep residual learning, 2015", "1512.03385"),
+]
+
+
+def _load_arxiv(text: str) -> bool:
+    try:
+        settings = load_settings()
+        with st.spinner("Downloading from arxiv.org..."):
+            name, content = fetch_arxiv_pdf(text, max_bytes=settings.app.max_pdf_bytes)
+    except (ConfigError, PdfInputError) as exc:
+        st.error(str(exc))
+        return False
+    _set_paper(name, content)
+    # arXiv papers are public by definition, so the confirmation is satisfied.
+    st.session_state["paper_public_confirmation"] = True
+    st.session_state["from_arxiv"] = name
+    return True
+
+
+def _render_examples() -> None:
+    columns = st.columns(len(EXAMPLE_PAPERS), gap="small")
+    for column, (title, authors, arxiv_id) in zip(columns, EXAMPLE_PAPERS, strict=True):
+        with column:
+            if st.button(f"**{title}**  \n{authors}  \n*Summarize this paper*", key=f"example_{arxiv_id}", width="stretch"):
+                if _load_arxiv(arxiv_id):
+                    st.rerun()
+
+
 def _render_paper_input() -> None:
     upload_tab, arxiv_tab = st.tabs(["Upload PDF", "From arXiv"])
     with upload_tab:
@@ -536,17 +584,7 @@ def _render_paper_input() -> None:
     with arxiv_tab:
         arxiv_text = st.text_input("arXiv ID or link", placeholder="1706.03762 or https://arxiv.org/abs/1706.03762")
         if st.button("Fetch from arXiv", width="stretch"):
-            try:
-                settings = load_settings()
-                with st.spinner("Downloading from arxiv.org..."):
-                    name, content = fetch_arxiv_pdf(arxiv_text, max_bytes=settings.app.max_pdf_bytes)
-            except (ConfigError, PdfInputError) as exc:
-                st.error(str(exc))
-            else:
-                _set_paper(name, content)
-                # arXiv papers are public by definition, so the confirmation is satisfied.
-                st.session_state["paper_public_confirmation"] = True
-                st.session_state["from_arxiv"] = name
+            _load_arxiv(arxiv_text)
     if st.session_state.get("pdf_name"):
         source = " (from arXiv)" if st.session_state.get("from_arxiv") == st.session_state["pdf_name"] else ""
         st.caption(f"Selected paper: **{st.session_state['pdf_name']}**{source}")
@@ -569,10 +607,10 @@ def _qa_prepared() -> PreparedSummary | None:
 
 
 def _render_answer(answer: CheckedAnswer) -> None:
-    with st.container(border=True):
-        st.markdown(f"**Q: {answer.question}**")
+    with st.container():
+        st.markdown(f"#### {answer.question}")
         if answer.answerable:
-            st.markdown(answer.answer)
+            style.reading_text(answer.answer)
         else:
             style.callout(answer.answer, kind="warn", title="Not answered by the paper.")
         for finding in answer.findings:
@@ -590,7 +628,7 @@ def _render_ask_tab(confirmed: bool) -> None:
         "Questions are answered only from the paper's text. Every supporting quote is checked against the PDF.",
     )
     if not st.session_state.get("pdf_name"):
-        style.empty_state()
+        st.caption("Choose a paper first: upload one or pick an example on the Summary tab.")
         return
     with st.form("ask_form", clear_on_submit=True, border=False):
         question = st.text_input(
@@ -622,11 +660,11 @@ def main() -> None:
         page_title="AI Research Paper Summarizer",
         page_icon="📄",
         layout="wide",
-        initial_sidebar_state="expanded",
+        initial_sidebar_state="auto",
     )
     style.inject_css()
     model_name = _configured_model()
-    style.hero(model_name=model_name)
+    masthead = st.empty()  # filled at the end, once we know whether there are results
 
     with st.sidebar:
         st.markdown("### Paper")
@@ -717,6 +755,7 @@ def main() -> None:
             _render_summary(summary, prepared, st.session_state.get("elapsed_seconds", 0.0))
         else:
             style.empty_state()
+            _render_examples()
 
     with ask_tab:
         _render_ask_tab(confirmed)
@@ -725,6 +764,9 @@ def main() -> None:
     with safety_tab:
         render_safety()
 
+    with masthead:
+        has_results = any(st.session_state.get(k) for k in ("summary", "comparison", "answers"))
+        style.hero(model_name=model_name, compact=has_results)
     style.footer(model_name)
 
 
