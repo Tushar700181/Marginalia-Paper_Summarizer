@@ -7,5 +7,5 @@ COPY . .
 RUN useradd --create-home app && chown -R app /app
 USER app
 EXPOSE 8501
-# Pass keys at run time: docker run -p 8501:8501 --env-file .env paper-summarizer
+# Pass keys at run time: docker run -p 8501:8501 --env-file .env marginalia
 CMD ["streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]

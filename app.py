@@ -667,7 +667,7 @@ def _render_ask_tab(confirmed: bool) -> None:
 
 def main() -> None:
     st.set_page_config(
-        page_title="AI Research Paper Summarizer",
+        page_title="Marginalia · Research Paper Summarizer",
         page_icon="📄",
         layout="wide",
         initial_sidebar_state="auto",

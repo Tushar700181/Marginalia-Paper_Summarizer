@@ -73,7 +73,7 @@ class GroqProvider:
             headers={
                 "Authorization": f"Bearer {self._api_key}",
                 "Content-Type": "application/json",
-                "User-Agent": "paper-summarizer",
+                "User-Agent": "marginalia",
             },
             method="POST",
         )

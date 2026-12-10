@@ -1,6 +1,8 @@
-# AI Research Paper Summarizer
+# Marginalia
 
-[![CI](https://github.com/Tushar700181/paper_summarizer/actions/workflows/ci.yml/badge.svg)](https://github.com/Tushar700181/paper_summarizer/actions/workflows/ci.yml)
+*A research paper summarizer that pins every claim to a quote on its page.*
+
+[![CI](https://github.com/Tushar700181/Marginalia-Paper_Summarizer/actions/workflows/ci.yml/badge.svg)](https://github.com/Tushar700181/Marginalia-Paper_Summarizer/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/demo-streamlit.app-FF4B4B?logo=streamlit&logoColor=white)](https://paper--summarizer.streamlit.app/)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 
@@ -91,8 +93,8 @@ are in [`config.toml`](config.toml).
 ### Docker
 
 ```bash
-docker build -t paper-summarizer .
-docker run -p 8501:8501 --env-file .env paper-summarizer
+docker build -t marginalia .
+docker run -p 8501:8501 --env-file .env marginalia
 ```
 
 ## Deploy (free, Streamlit Community Cloud)

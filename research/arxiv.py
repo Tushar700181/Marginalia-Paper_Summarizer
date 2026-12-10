@@ -38,7 +38,7 @@ def parse_arxiv_id(text: str) -> str:
 
 
 def _http_fetch(url: str, max_bytes: int, timeout: float) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "paper-summarizer (educational demo)"})
+    request = urllib.request.Request(url, headers={"User-Agent": "marginalia (educational demo)"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as resp:
             data = resp.read(max_bytes + 1)
