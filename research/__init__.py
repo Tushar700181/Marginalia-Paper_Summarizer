@@ -1,1 +1,1 @@
-"""AI Research Paper Summarizer."""
+"""Marginalia: evidence-grounded research paper summaries."""

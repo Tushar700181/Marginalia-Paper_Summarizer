@@ -19,7 +19,7 @@ INK = "#14110F"
 ACCENT = "#1D2BD8"
 RED = "#B42318"
 HIGHLIGHT = "#FFE15A"
-REPO_URL = "https://github.com/Tushar700181/paper_summarizer"
+REPO_URL = "https://github.com/Tushar700181/Marginalia-Paper_Summarizer"
 
 _CSS = """
 <style>
@@ -208,8 +208,8 @@ def hero(model_name: str, compact: bool = False) -> None:
         f"""
 <div class="ps-mast{' compact' if compact else ''}">
   <div>
-    <h1>Research Paper Summarizer</h1>
-    <p>Get the problem, method, findings and limits of any paper, with every claim pinned to a quote on its page.</p>
+    <h1>Marginalia</h1>
+    <p>A research paper summarizer. Get the problem, method, findings and limits of any paper, with every claim pinned to a quote on its page.</p>
     <div class="ps-mast-meta">Running {_e(model_name)}. <a href="{REPO_URL}">Source on GitHub</a></div>
   </div>
   {art}
