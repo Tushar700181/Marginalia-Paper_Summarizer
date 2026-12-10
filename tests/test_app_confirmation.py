@@ -31,3 +31,21 @@ def test_app_has_ask_the_paper_tab() -> None:
 
     labels = [tab.label for tab in app_test.tabs]
     assert {"Upload PDF", "From arXiv", "Summary", "Ask the paper"} <= set(labels)
+
+
+def test_example_paper_loads_and_confirms_without_widget_error(monkeypatch) -> None:
+    import research.arxiv
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key-123")
+    monkeypatch.setattr(
+        research.arxiv, "fetch_arxiv_pdf", lambda text, **kwargs: (f"arXiv-{text}.pdf", b"%PDF-1.4 fake")
+    )
+    project_root = Path(__file__).resolve().parents[1]
+    app_test = AppTest.from_file(str(project_root / "app.py")).run()
+    example = next(b for b in app_test.button if b.key == "example_1706.03762")
+    app_test = example.click().run()
+
+    assert not app_test.exception
+    assert app_test.session_state["pdf_name"] == "arXiv-1706.03762.pdf"
+    assert app_test.checkbox[0].value is True
+    assert not _button(app_test, "Summarize").disabled

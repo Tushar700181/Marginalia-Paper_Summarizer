@@ -559,11 +559,21 @@ def _load_arxiv(text: str) -> bool:
     except (ConfigError, PdfInputError) as exc:
         st.error(str(exc))
         return False
-    _set_paper(name, content)
-    # arXiv papers are public by definition, so the confirmation is satisfied.
-    st.session_state["paper_public_confirmation"] = True
-    st.session_state["from_arxiv"] = name
+    # Widgets such as the confirmation checkbox may already be drawn in this run, and their
+    # state can't be changed after that, so the paper is applied at the start of the next run.
+    st.session_state["_pending_arxiv"] = (name, content)
+    st.rerun()
     return True
+
+
+def _apply_pending_arxiv() -> None:
+    pending = st.session_state.pop("_pending_arxiv", None)
+    if pending:
+        name, content = pending
+        _set_paper(name, content)
+        # arXiv papers are public by definition, so the confirmation is satisfied.
+        st.session_state["paper_public_confirmation"] = True
+        st.session_state["from_arxiv"] = name
 
 
 def _render_examples() -> None:
@@ -571,8 +581,7 @@ def _render_examples() -> None:
     for column, (title, authors, arxiv_id) in zip(columns, EXAMPLE_PAPERS, strict=True):
         with column:
             if st.button(f"**{title}**  \n{authors}  \n*Summarize this paper*", key=f"example_{arxiv_id}", width="stretch"):
-                if _load_arxiv(arxiv_id):
-                    st.rerun()
+                _load_arxiv(arxiv_id)
 
 
 def _render_paper_input() -> None:
@@ -663,6 +672,7 @@ def main() -> None:
         initial_sidebar_state="auto",
     )
     style.inject_css()
+    _apply_pending_arxiv()
     model_name = _configured_model()
     masthead = st.empty()  # filled at the end, once we know whether there are results
 
