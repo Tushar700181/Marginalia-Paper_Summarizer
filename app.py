@@ -551,7 +551,7 @@ EXAMPLE_PAPERS = [
 ]
 
 
-def _load_arxiv(text: str) -> bool:
+def _load_arxiv(text: str, *, summarize: bool = False) -> bool:
     try:
         settings = load_settings()
         with st.spinner("Downloading from arxiv.org..."):
@@ -562,6 +562,7 @@ def _load_arxiv(text: str) -> bool:
     # Widgets such as the confirmation checkbox may already be drawn in this run, and their
     # state can't be changed after that, so the paper is applied at the start of the next run.
     st.session_state["_pending_arxiv"] = (name, content)
+    st.session_state["_auto_summarize"] = summarize
     st.rerun()
     return True
 
@@ -581,7 +582,7 @@ def _render_examples() -> None:
     for column, (title, authors, arxiv_id) in zip(columns, EXAMPLE_PAPERS, strict=True):
         with column:
             if st.button(f"**{title}**  \n{authors}  \n*Summarize this paper*", key=f"example_{arxiv_id}", width="stretch"):
-                _load_arxiv(arxiv_id)
+                _load_arxiv(arxiv_id, summarize=True)
 
 
 def _render_paper_input() -> None:
@@ -704,6 +705,8 @@ def main() -> None:
             type="primary",
             width="stretch",
         )
+        # An example paper card both loads the paper and starts the summary.
+        summarize_clicked = st.session_state.pop("_auto_summarize", False) or summarize_clicked
         refine_clicked = st.button(
             "Refine summary",
             disabled=not confirmed,
@@ -764,6 +767,11 @@ def main() -> None:
         elif summary is not None:
             _render_summary(summary, prepared, st.session_state.get("elapsed_seconds", 0.0))
         else:
+            if st.session_state.get("pdf_name"):
+                style.callout(
+                    f"Ready: {st.session_state['pdf_name']}. Press Summarize in the panel on the left.",
+                    kind="info",
+                )
             style.empty_state()
             _render_examples()
 
